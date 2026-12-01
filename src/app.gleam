@@ -5,6 +5,7 @@ import data
 import drawing
 import editor
 import errors
+import game
 import gleam/float
 import gleam/int
 import gleam/list
@@ -17,7 +18,7 @@ import lustre/element/html
 import lustre/event
 import parser
 import render
-import shape.{type Path}
+import shape.{type Path, Point}
 
 /// Your app's public address, once you've deployed it in Problem 13, such as
 /// "https://your-username.github.io/animator/".
@@ -54,6 +55,14 @@ pub type Model {
     speed: String,
     // The shape_slider argument passed to draw, in [0, 100].
     shape: Int,
+    // True while the canvas is showing the game instead of the sketch.
+    playing: Bool,
+    // Which level is selected while playing.
+    level: Int,
+    // Lines from the last successful evaluation of the editor.
+    paths: List(Path),
+    score: Int,
+    status: game.Status,
   )
 }
 
@@ -75,6 +84,15 @@ pub type Msg {
 
   // The shape slider's current value, passed to draw as shape_slider.
   SetShape(String)
+
+  // Switch the canvas between the sketch and the game.
+  TogglePlay
+
+  // Choose a level while the game is showing.
+  SelectLevel(String)
+
+  // The game clock, in tenths of a second.
+  Tick(Float)
 }
 
 // ── Init ───────────────────────────────────────────────────────────────────────
@@ -92,11 +110,19 @@ pub fn init(_flags: Nil) -> #(Model, Effect(Msg)) {
       output: "",
       speed: "1",
       shape: 0,
+      playing: False,
+      level: 0,
+      paths: [],
+      score: 0,
+      status: game.Playing,
     ),
     // Effects that happen automatically at the start go here.
     effect.batch([
       editor.mount(source, SetCode),
       effect.from(fn(dispatch) { dispatch(SetCode(source)) }),
+      effect.from(fn(dispatch) {
+        render.watch_clock(fn(t) { dispatch(Tick(t)) })
+      }),
     ]),
   )
 }
@@ -171,7 +197,10 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
         Error(Nil) -> #(model, effect.none())
       }
 
-    ResetClock -> #(model, effect.from(fn(_) { render.reset_clock() }))
+    ResetClock -> #(
+      Model(..model, score: 0, status: game.Playing),
+      effect.from(fn(_) { render.reset_clock() }),
+    )
 
     // After each keystroke in the editor, evaluate user code and report errors.
     SetCode(text) -> show_drawing(model, model.shape, text)
@@ -183,7 +212,110 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
         Ok(shape) -> show_drawing(model, shape, model.source)
         Error(_) -> #(model, effect.none())
       }
+
+    TogglePlay ->
+      case model.playing {
+        True -> #(
+          Model(..model, playing: False, score: 0, status: game.Playing),
+          effect.from(fn(_) {
+            render.set_playing(False)
+            render.set_horizon(-1.0)
+            render.set_actors([])
+            paint_paths(model.paths)
+          }),
+        )
+        False -> {
+          let level = game.pick(model.level)
+          #(
+            Model(..model, playing: True, score: 0, status: game.Playing),
+            effect.from(fn(_) {
+              render.set_playing(True)
+              render.set_horizon(level.horizon)
+              render.reset_clock()
+              paint_paths(model.paths)
+              paint_marks(level, model.paths, 0.0, [], False)
+            }),
+          )
+        }
+      }
+
+    SelectLevel(text) ->
+      case int.parse(text) {
+        Error(_) -> #(model, effect.none())
+        Ok(index) -> {
+          let level = game.pick(index)
+          #(
+            Model(..model, level: index, score: 0, status: game.Playing),
+            effect.from(fn(_) {
+              render.set_horizon(level.horizon)
+              render.reset_clock()
+              paint_marks(level, model.paths, 0.0, [], False)
+            }),
+          )
+        }
+      }
+
+    Tick(t) ->
+      case model.playing {
+        False -> #(model, effect.none())
+        True -> step_game(model, t)
+      }
   }
+}
+
+fn step_game(model: Model, t: Float) -> #(Model, Effect(Msg)) {
+  let level = game.pick(model.level)
+  let outcome = game.judge(level, model.paths, t)
+  let #(shown, dying) = case outcome.status {
+    game.Hit -> #(outcome.hit_at, True)
+    _ -> #(t, False)
+  }
+  #(
+    Model(..model, score: outcome.score, status: outcome.status),
+    effect.batch([
+      effect.from(fn(_) {
+        paint_marks(level, model.paths, shown, outcome.collected, dying)
+      }),
+      case outcome.status {
+        game.Hit ->
+          effect.from(fn(_) { render.set_clock(outcome.hit_at) })
+        _ -> effect.none()
+      },
+    ]),
+  )
+}
+
+fn paint_paths(paths: List(Path)) -> Nil {
+  paths
+  |> list.map(render.render_path(_, "#cfe3ff"))
+  |> render.set_drawing
+}
+
+fn paint_marks(
+  level: game.Level,
+  paths: List(Path),
+  t: Float,
+  collected: List(Int),
+  dying: Bool,
+) -> Nil {
+  game.marks(level, paths, t, collected, dying)
+  |> list.map(fn(mark) {
+    case mark {
+      game.Stroke(a, b, thickness, color) ->
+        render.Actor([a, b], thickness, color, False)
+      game.Square(at, half, color) ->
+        render.Actor(
+          [
+            Point(at.x -. half, at.y -. half),
+            Point(at.x +. half, at.y +. half),
+          ],
+          0.0,
+          color,
+          True,
+        )
+    }
+  })
+  |> render.set_actors
 }
 
 // Ask for a name, append a fresh drawing to the library, and open it. An empty
@@ -245,12 +377,8 @@ fn show_drawing(
   case run_source(shape, source) {
     // Parsed and evaluated: show the result.
     Ok(paths) -> #(
-      Model(..model, output: "", source: source, shape: shape),
-      effect.from(fn(_) {
-        paths
-        |> list.map(render.render_path(_, "#cfe3ff"))
-        |> render.set_drawing
-      }),
+      Model(..model, output: "", source: source, shape: shape, paths: paths),
+      effect.from(fn(_) { paint_paths(paths) }),
     )
     // Broken (parse or evaluation): show the error.
     Error(msg) -> #(
@@ -287,14 +415,75 @@ pub fn view(model: Model) -> Element(Msg) {
 }
 
 fn view_anim(model: Model) -> Element(Msg) {
-  html.div([attr.class("canvas-area")], [
+  let area_class = case model.playing {
+    True -> "canvas-area game"
+    False -> "canvas-area"
+  }
+  html.div([attr.class(area_class)], [
     view_reveal_code(model),
+    view_play(model),
+    view_hud(model),
     html.div([attr.class("canvas-stage")], [
       html.canvas([attr.id("animation-canvas"), attr.class("canvas")]),
     ]),
     view_playback(model),
     view_output(model),
   ])
+}
+
+// Level and score. Hidden while the sketch is showing.
+fn view_hud(model: Model) -> Element(Msg) {
+  case model.playing {
+    False -> element.none()
+    True ->
+      html.div([attr.class("game-hud")], [
+        html.select(
+          [
+            attr.class("level-select"),
+            attr.attribute("aria-label", "Level"),
+            event.on_change(SelectLevel),
+          ],
+          list.index_map(game.names(), fn(name, index) {
+            html.option(
+              [
+                attr.value(int.to_string(index)),
+                attr.selected(index == model.level),
+              ],
+              name,
+            )
+          }),
+        ),
+        html.span([attr.class("game-score")], [
+          html.text("score " <> int.to_string(model.score)),
+        ]),
+        view_status(model.status),
+      ])
+  }
+}
+
+fn view_status(status: game.Status) -> Element(Msg) {
+  case status {
+    game.Playing -> element.none()
+    game.Hit -> html.span([attr.class("game-status hit")], [html.text("hit")])
+    game.Clear ->
+      html.span([attr.class("game-status clear")], [html.text("clear")])
+  }
+}
+
+// Top-right of the canvas. Play opens the game; Sketch returns to the drawing.
+fn view_play(model: Model) -> Element(Msg) {
+  let #(label, title) = case model.playing {
+    True -> #("Sketch", "Back to the sketch")
+    False -> #("Play", "Play the game")
+  }
+  html.button(
+    [
+      attr.class("play-toggle"),
+      attr.attribute("title", title),
+      event.on_click(TogglePlay),
+    ],
+    [html.text(label)],
+  )
 }
 
 // shape_slider, above the speed row. Values run from 0 to 100.

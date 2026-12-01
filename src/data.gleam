@@ -2,6 +2,7 @@
 //// function.
 
 import examples
+import solutions
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
@@ -38,14 +39,28 @@ pub fn prompt_drawing_name() -> String
 /// built-in examples when this browser has no saved library yet.
 pub fn load_library() -> List(#(String, String)) {
   case storage_get(library_key) {
-    Error(Nil) -> examples.all
+    Error(Nil) -> with_solutions(examples.all)
     Ok(text) ->
       case parse_library(text) {
-        Ok([]) -> examples.all
-        Ok(drawings) -> drawings
-        Error(Nil) -> examples.all
+        Ok([]) -> with_solutions(examples.all)
+        Ok(drawings) -> with_solutions(drawings)
+        Error(Nil) -> with_solutions(examples.all)
       }
   }
+}
+
+// Append any solution that this browser has not saved yet, so a new solution
+// in the source shows up without replacing drawings already in the library.
+fn with_solutions(
+  drawings: List(#(String, String)),
+) -> List(#(String, String)) {
+  list.fold(solutions.all, drawings, fn(drawings, solution) {
+    let #(name, _) = solution
+    case list.key_find(drawings, name) {
+      Ok(_) -> drawings
+      Error(Nil) -> list.append(drawings, [solution])
+    }
+  })
 }
 
 /// Write the full library to localStorage so the next visit restores it.

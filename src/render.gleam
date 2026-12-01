@@ -37,6 +37,36 @@ pub fn set_speed(rate: Float) -> Nil
 @external(javascript, "./canvas.mjs", "resetClock")
 pub fn reset_clock() -> Nil
 
+/// A game mark drawn in full each frame. `fill` paints the box between the
+/// first two points; otherwise the points are stroked.
+pub type Actor {
+  Actor(points: List(Point), thickness: Float, color: String, fill: Bool)
+}
+
+/// Replace the game strokes (bar, coins, pen tip) drawn in full each frame.
+@external(javascript, "./canvas.mjs", "setActors")
+pub fn set_actors(paths: List(Actor)) -> Nil
+
+/// How long a game run lasts, in tenths of a second. A negative value clears it
+/// so the sketch clock stops when the last path finishes again.
+@external(javascript, "./canvas.mjs", "setHorizon")
+pub fn set_horizon(end: Float) -> Nil
+
+/// While true, the canvas reports the clock through watch_clock.
+@external(javascript, "./canvas.mjs", "setPlaying")
+pub fn set_playing(on: Bool) -> Nil
+
+@external(javascript, "./canvas.mjs", "holdClock")
+pub fn hold_clock(hold: Bool) -> Nil
+
+/// Freeze the run at `t` tenths of a second, where the pen tip touched the bar.
+@external(javascript, "./canvas.mjs", "setClock")
+pub fn set_clock(t: Float) -> Nil
+
+/// Called with the clock, in tenths of a second, when it changes during a game.
+@external(javascript, "./canvas.mjs", "watchClock")
+pub fn watch_clock(on_clock: fn(Float) -> Nil) -> Nil
+
 pub fn render_path(path: Path, color: String) -> RenderPath {
   case path.shape {
     Line(a, b) ->

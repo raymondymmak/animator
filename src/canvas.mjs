@@ -14,11 +14,20 @@ let canvas = null;
 let ctx = null;
 // { paths: [{ pts: Float64Array [x0,y0,...], thickness, color, start, end }] }
 let drawing = null;
+let actors = []; // strokes drawn whole each frame: the bar, coins, and pen tip
 let rate = 1; // a multiple of normal speed; negative plays the drawing backward
 let clock = 0; // the drawing's time, in tenths of a second, in [0, endClock]
 let lastTs = 0;
 let running = false;
 let framesWithoutCanvas = 0;
+// While a game is running, the clock continues until `horizon` so a bar can
+// sweep across ink that has already been drawn. Null keeps the sketch rule:
+// time stops when the last path finishes.
+let horizon = null;
+let playing = false;
+let held = false;
+let onClock = null;
+let lastSent = null;
 
 const TENTHS_PER_SECOND = 10;
 // How many frames (about 10 seconds' worth) to wait for the canvas to appear
@@ -70,9 +79,55 @@ export function setSpeed(r) {
   rate = r;
 }
 
+// Strokes that are always drawn in full (they are not revealed by the clock).
+// Used for the game's bar, coins, and pen tip. Packed like setDrawing.
+export function setActors(pathList) {
+  const next = [];
+  for (const p of pathList) {
+    const flat = [];
+    for (const q of p.points) flat.push(q.x, q.y);
+    next.push({
+      pts: new Float64Array(flat),
+      thickness: p.thickness,
+      color: p.color,
+      fill: p.fill,
+    });
+  }
+  actors = next;
+}
+
+// `end < 0` clears the horizon and restores the sketch clock limit.
+export function setHorizon(end) {
+  horizon = end < 0 ? null : end;
+}
+
+export function setPlaying(on) {
+  playing = on;
+  if (!on) held = false;
+  lastSent = null;
+}
+
+export function holdClock(hold) {
+  held = hold;
+}
+
+// Freeze the run at the moment the pen tip touched the bar.
+export function setClock(t) {
+  clock = t;
+  held = true;
+  lastSent = t;
+}
+
+// Receive the clock, in tenths of a second, whenever it changes during a game.
+export function watchClock(fn) {
+  onClock = fn;
+}
+
 // Jump the animation back to the start (empty canvas).
 export function resetClock() {
   clock = 0;
+  held = false;
+  lastSent = null;
 }
 
 function frame(ts) {
@@ -84,8 +139,15 @@ function frame(ts) {
   // ends: reverse rewinds only as far as the start (0), and forward stops the
   // instant the last path has fully drawn (endClock), so time never runs on past
   // a finished drawing.
-  clock += dt * rate * TENTHS_PER_SECOND;
-  clock = clamp(clock, 0, drawing.endClock);
+  if (!held) {
+    clock += dt * rate * TENTHS_PER_SECOND;
+    const end = horizon == null ? drawing.endClock : horizon;
+    clock = clamp(clock, 0, end);
+  }
+  if (playing && onClock && clock !== lastSent) {
+    lastSent = clock;
+    onClock(clock);
+  }
   render();
   requestAnimationFrame(frame);
 }
@@ -147,6 +209,25 @@ function render() {
       drawUpToU(p, u);
     }
   }
+  for (const p of actors) strokeFull(p);
+}
+
+function strokeFull(p) {
+  const pts = p.pts;
+  if (pts.length < 4) return;
+  if (p.fill) {
+    const x = Math.min(pts[0], pts[2]);
+    const y = Math.min(pts[1], pts[3]);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(x, y, Math.abs(pts[2] - pts[0]), Math.abs(pts[3] - pts[1]));
+    return;
+  }
+  ctx.beginPath();
+  ctx.moveTo(pts[0], pts[1]);
+  for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+  ctx.lineWidth = p.thickness;
+  ctx.strokeStyle = p.color;
+  ctx.stroke();
 }
 
 // How much of a path is revealed now: its parameter u ∈ [0, 1], advancing
