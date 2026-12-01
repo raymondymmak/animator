@@ -15,6 +15,8 @@ const library_key = "animator-library"
 
 const selected_key = "animator-selected"
 
+const cleared_key = "animator-cleared"
+
 // ── localStorage (data_ffi.mjs) ───────────────────────────────────────────────
 
 /// The string stored in localStorage under key, or an Error if there isn't one.
@@ -76,6 +78,25 @@ pub fn load_selected() -> Result(String, Nil) {
 /// Remember which drawing is open so a reload can restore it.
 pub fn save_selected(name: String) -> Nil {
   storage_set(selected_key, name)
+}
+
+/// Level names this browser has already cleared.
+pub fn load_cleared() -> List(String) {
+  case storage_get(cleared_key) {
+    Error(Nil) -> []
+    Ok(text) ->
+      json.parse(text, decode.list(decode.string))
+      |> result.unwrap([])
+  }
+}
+
+/// Replace the saved list of cleared level names.
+pub fn save_cleared(names: List(String)) -> Nil {
+  names
+  |> list.map(json.string)
+  |> json.preprocessed_array
+  |> json.to_string
+  |> storage_set(cleared_key, _)
 }
 
 fn encode_library(drawings: List(#(String, String))) -> String {

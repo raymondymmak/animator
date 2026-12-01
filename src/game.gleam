@@ -41,6 +41,7 @@ pub type Obstacle {
 pub type Level {
   Level(
     name: String,
+    blurb: String,
     horizon: Float,
     coins: List(Coin),
     obstacles: List(Obstacle),
@@ -96,6 +97,7 @@ fn open_amount(t: Float, at: Float, span: Float) -> Float {
 fn reach() -> Level {
   Level(
     name: "reach",
+    blurb: "Pass the pen tip through the coin.",
     horizon: 12.0,
     coins: [Coin(id: 0, at: Point(0.0, -140.0), radius: 26.0)],
     obstacles: [],
@@ -106,6 +108,7 @@ fn reach() -> Level {
 fn pair() -> Level {
   Level(
     name: "pair",
+    blurb: "One line collects every coin the tip passes through.",
     horizon: 14.0,
     coins: [
       Coin(id: 0, at: Point(-150.0, 60.0), radius: 26.0),
@@ -119,6 +122,7 @@ fn pair() -> Level {
 fn wait() -> Level {
   Level(
     name: "wait",
+    blurb: "The bar slides off the coins. Draw the line after it has left.",
     horizon: 22.0,
     coins: [
       Coin(id: 0, at: Point(0.0, 100.0), radius: 26.0),
@@ -137,6 +141,7 @@ fn wait() -> Level {
 fn back() -> Level {
   Level(
     name: "back",
+    blurb: "The bar leaves and comes back. Finish the line while it is away.",
     horizon: 26.0,
     coins: [
       Coin(id: 0, at: Point(0.0, 100.0), radius: 26.0),
@@ -156,6 +161,7 @@ fn back() -> Level {
 fn around() -> Level {
   Level(
     name: "around",
+    blurb: "The bar stays put. Go around its end with connected lines.",
     horizon: 18.0,
     coins: [Coin(id: 0, at: Point(0.0, -160.0), radius: 26.0)],
     obstacles: [
@@ -196,6 +202,7 @@ fn back_x(t: Float) -> Float {
 fn column() -> Level {
   Level(
     name: "column",
+    blurb: "Take the left coins while the wall is on the right, then go under the wall.",
     horizon: 48.0,
     coins: [
       Coin(id: 0, at: Point(-120.0, -40.0), radius: 24.0),
@@ -219,6 +226,7 @@ fn column() -> Level {
 fn pincer() -> Level {
   Level(
     name: "pincer",
+    blurb: "Each gate opens once. Cross while the middle bar is away, then go around to the last coin.",
     horizon: 58.0,
     coins: [
       Coin(id: 0, at: Point(-140.0, 140.0), radius: 24.0),
@@ -256,6 +264,7 @@ fn pincer() -> Level {
 fn circuit() -> Level {
   Level(
     name: "circuit",
+    blurb: "The walls open one at a time. Step in, leave before it shuts, and walk around the outside.",
     horizon: 62.0,
     coins: [
       Coin(id: 0, at: Point(0.0, 160.0), radius: 24.0),

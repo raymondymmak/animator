@@ -63,6 +63,10 @@ pub type Model {
     paths: List(Path),
     score: Int,
     status: game.Status,
+    // Clock time of the hit, in tenths of a second. Unused unless status is Hit.
+    hit_at: Float,
+    // Level names cleared in this browser.
+    cleared: List(String),
   )
 }
 
@@ -91,6 +95,9 @@ pub type Msg {
   // Choose a level while the game is showing.
   SelectLevel(String)
 
+  // Restart the clock on the next level, keeping the same drawing.
+  NextLevel
+
   // The game clock, in tenths of a second.
   Tick(Float)
 }
@@ -115,6 +122,8 @@ pub fn init(_flags: Nil) -> #(Model, Effect(Msg)) {
       paths: [],
       score: 0,
       status: game.Playing,
+      hit_at: -1.0,
+      cleared: data.load_cleared(),
     ),
     // Effects that happen automatically at the start go here.
     effect.batch([
@@ -198,7 +207,7 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
       }
 
     ResetClock -> #(
-      Model(..model, score: 0, status: game.Playing),
+      Model(..model, score: 0, status: game.Playing, hit_at: -1.0),
       effect.from(fn(_) { render.reset_clock() }),
     )
 
@@ -216,7 +225,13 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
     TogglePlay ->
       case model.playing {
         True -> #(
-          Model(..model, playing: False, score: 0, status: game.Playing),
+          Model(
+            ..model,
+            playing: False,
+            score: 0,
+            status: game.Playing,
+            hit_at: -1.0,
+          ),
           effect.from(fn(_) {
             render.set_playing(False)
             render.set_horizon(-1.0)
@@ -224,35 +239,19 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
             paint_paths(model.paths)
           }),
         )
-        False -> {
-          let level = game.pick(model.level)
-          #(
-            Model(..model, playing: True, score: 0, status: game.Playing),
-            effect.from(fn(_) {
-              render.set_playing(True)
-              render.set_horizon(level.horizon)
-              render.reset_clock()
-              paint_paths(model.paths)
-              paint_marks(level, model.paths, 0.0, [], False)
-            }),
-          )
-        }
+        False -> begin_level(model, model.level)
       }
 
     SelectLevel(text) ->
       case int.parse(text) {
         Error(_) -> #(model, effect.none())
-        Ok(index) -> {
-          let level = game.pick(index)
-          #(
-            Model(..model, level: index, score: 0, status: game.Playing),
-            effect.from(fn(_) {
-              render.set_horizon(level.horizon)
-              render.reset_clock()
-              paint_marks(level, model.paths, 0.0, [], False)
-            }),
-          )
-        }
+        Ok(index) -> begin_level(model, index)
+      }
+
+    NextLevel ->
+      case model.level + 1 < list.length(game.names()) {
+        True -> begin_level(model, model.level + 1)
+        False -> #(model, effect.none())
       }
 
     Tick(t) ->
@@ -263,6 +262,40 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
   }
 }
 
+// Restart the clock on `index` and show the game. The drawing stays as it is.
+fn begin_level(model: Model, index: Int) -> #(Model, Effect(Msg)) {
+  let level = game.pick(index)
+  #(
+    Model(
+      ..model,
+      playing: True,
+      level: index,
+      score: 0,
+      status: game.Playing,
+      hit_at: -1.0,
+    ),
+    effect.from(fn(_) {
+      render.set_playing(True)
+      render.set_horizon(level.horizon)
+      render.reset_clock()
+      paint_paths(model.paths)
+      paint_marks(level, model.paths, 0.0, [], False)
+    }),
+  )
+}
+
+// Record a newly cleared level. A repeat clear leaves the saved list alone.
+fn remember_clear(cleared: List(String), name: String) -> List(String) {
+  case list.contains(cleared, name) {
+    True -> cleared
+    False -> {
+      let cleared = [name, ..cleared]
+      data.save_cleared(cleared)
+      cleared
+    }
+  }
+}
+
 fn step_game(model: Model, t: Float) -> #(Model, Effect(Msg)) {
   let level = game.pick(model.level)
   let outcome = game.judge(level, model.paths, t)
@@ -270,8 +303,18 @@ fn step_game(model: Model, t: Float) -> #(Model, Effect(Msg)) {
     game.Hit -> #(outcome.hit_at, True)
     _ -> #(t, False)
   }
+  let cleared = case outcome.status {
+    game.Clear -> remember_clear(model.cleared, level.name)
+    _ -> model.cleared
+  }
   #(
-    Model(..model, score: outcome.score, status: outcome.status),
+    Model(
+      ..model,
+      score: outcome.score,
+      status: outcome.status,
+      hit_at: outcome.hit_at,
+      cleared: cleared,
+    ),
     effect.batch([
       effect.from(fn(_) {
         paint_marks(level, model.paths, shown, outcome.collected, dying)
@@ -444,29 +487,78 @@ fn view_hud(model: Model) -> Element(Msg) {
             event.on_change(SelectLevel),
           ],
           list.index_map(game.names(), fn(name, index) {
+            let label = case list.contains(model.cleared, name) {
+              True -> name <> " ✓"
+              False -> name
+            }
             html.option(
               [
                 attr.value(int.to_string(index)),
                 attr.selected(index == model.level),
               ],
-              name,
+              label,
             )
           }),
         ),
         html.span([attr.class("game-score")], [
           html.text("score " <> int.to_string(model.score)),
         ]),
-        view_status(model.status),
+        view_status(model),
+        view_next(model),
+        html.p([attr.class("level-blurb")], [
+          html.text(game.pick(model.level).blurb),
+        ]),
       ])
   }
 }
 
-fn view_status(status: game.Status) -> Element(Msg) {
-  case status {
+fn view_status(model: Model) -> Element(Msg) {
+  case model.status {
     game.Playing -> element.none()
-    game.Hit -> html.span([attr.class("game-status hit")], [html.text("hit")])
+    game.Hit ->
+      html.span([attr.class("game-status hit")], [
+        html.text("hit at " <> format_seconds(model.hit_at) <> "s"),
+      ])
     game.Clear ->
       html.span([attr.class("game-status clear")], [html.text("clear")])
+  }
+}
+
+fn view_next(model: Model) -> Element(Msg) {
+  let more = model.level + 1 < list.length(game.names())
+  case model.status, more {
+    game.Clear, True ->
+      html.button(
+        [
+          attr.class("game-next"),
+          attr.attribute("title", "Play the next level"),
+          event.on_click(NextLevel),
+        ],
+        [html.text("Next")],
+      )
+    _, _ -> element.none()
+  }
+}
+
+// Tenths of a second, shown as seconds. 6 tenths is "0.6", 0.5 tenths is "0.05".
+fn format_seconds(tenths: Float) -> String {
+  let hundredths = float.round(tenths *. 10.0)
+  let whole = hundredths / 100
+  let frac = hundredths % 100
+  case frac {
+    0 -> int.to_string(whole)
+    _ -> int.to_string(whole) <> "." <> frac_digits(frac)
+  }
+}
+
+fn frac_digits(frac: Int) -> String {
+  case frac % 10 {
+    0 -> int.to_string(frac / 10)
+    _ ->
+      case frac < 10 {
+        True -> "0" <> int.to_string(frac)
+        False -> int.to_string(frac)
+      }
   }
 }
 
