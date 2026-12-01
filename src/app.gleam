@@ -25,13 +25,14 @@ import shape.{type Path, Point}
 pub const public_url = "https://raymondymmak.github.io/animator/"
 
 /// Set to True if you would like your app's URL included in the course gallery.
-pub const include_app_in_gallery = False
+pub const include_app_in_gallery = True
 
 /// A link to your video from Problem 14, which anyone with the link can watch.
-pub const video_url = ""
+pub const video_url =
+  "https://drive.google.com/file/d/1GKrYSjv43QjAitFoOizVxh-XI3RONqfP/view?usp=sharing"
 
 /// Set to True if you would like your video included in the course gallery.
-pub const include_video_in_gallery = False
+pub const include_video_in_gallery = True
 
 const default_code =
   "fn draw(shape_slider: Int) -> List(Path) {\n  [Path(Line(Point(0, 0), Point(shape_slider, shape_slider)), 0, 10, 2)]\n}\n"
@@ -137,9 +138,7 @@ pub fn init(_flags: Nil) -> #(Model, Effect(Msg)) {
 }
 
 // Prefer the drawing that was open last time; otherwise the first library entry.
-fn starting_drawing(
-  library: List(#(String, String)),
-) -> #(String, String) {
+fn starting_drawing(library: List(#(String, String))) -> #(String, String) {
   case data.load_selected() {
     Ok(name) ->
       case list.key_find(library, name) {
@@ -320,8 +319,7 @@ fn step_game(model: Model, t: Float) -> #(Model, Effect(Msg)) {
         paint_marks(level, model.paths, shown, outcome.collected, dying)
       }),
       case outcome.status {
-        game.Hit ->
-          effect.from(fn(_) { render.set_clock(outcome.hit_at) })
+        game.Hit -> effect.from(fn(_) { render.set_clock(outcome.hit_at) })
         _ -> effect.none()
       },
     ]),
