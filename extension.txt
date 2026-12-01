@@ -1,1 +1,7 @@
-Describe your extension(s) here before implementing them.
+I added a game on top of the animator. Play, in the top right of the canvas, switches from the sketch to the game, and Sketch switches back. The player writes draw functions and controls a pen using the lines that function returns.
+
+Coins are filled squares. Bars are stroked lines, and some of them move. A run is clear when the pen tip has collected every coin and every path has finished. A hit freezes the clock, and the HUD shows that time in seconds. If time runs out with coins left and no hit, the run is still going and no time is shown.
+
+The early levels teach one idea each. Reach is one coin and no bars. Pair is two coins collected by one line. Wait has a bar that sits on the coins and then leaves. Back is the same shape, but the bar returns, so the line has to finish while it is away. Around is a bar that never moves, so the pen goes around its end. Column, pincer, and circuit are harder: a wide wall you go under, two gates plus a patrol, and four walls that open one at a time.
+
+Each level has a one-line hint. Cleared levels are marked in the menu and remembered in the browser. Next restarts the clock on the following level and keeps the same drawing. A solution for every level is in the library, named solve_ plus the level name.
