@@ -71,7 +71,14 @@ function publish() {
   if (!page.includes(built)) {
     console.error(`index.html no longer imports ${built}, so update it in public/index.html.`);
   }
-  writeFileSync("public/index.html", page.replace(built, "./app.mjs"));
+  // Bust browser caches so a new publish replaces an old stylesheet or bundle.
+  const stamp = Date.now().toString(36);
+  writeFileSync(
+    "public/index.html",
+    page
+      .replace(built, `./app.mjs?v=${stamp}`)
+      .replace("./animator.css", `./animator.css?v=${stamp}`),
+  );
   copyFileSync("animator.css", "public/animator.css");
   console.log("Wrote index.html, animator.css, and app.mjs to the public folder.");
 }

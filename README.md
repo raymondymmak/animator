@@ -4,6 +4,10 @@ Made by Raymond Mak for the CS61A Fa26 final project.
 
 A small drawing app. You write a `draw` function, and the canvas plays the lines it returns. Times in that function are tenths of a second. The box is 1000 units wide, centered on the origin, with +x to the right and +y down.
 
+Live site: https://raymondymmak.github.io/animator/
+
+To run locally:
+
 ```sh
 gleam dev
 ```
